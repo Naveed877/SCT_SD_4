@@ -1,0 +1,158 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width,initial-scale=1" />
+  <title>E‑commerce Scraper — How to Run</title>
+  <style>
+    body{font-family:Inter,system-ui,Segoe UI,Roboto,'Helvetica Neue',Arial;margin:24px;line-height:1.5}
+    pre{background:#0b1220;color:#cfe8ff;padding:16px;border-radius:8px;overflow:auto;white-space:pre-wrap;word-wrap:break-word}
+    .note{background:#fff8e6;border-left:4px solid #ffcf66;padding:12px;border-radius:6px}
+    h1{font-size:20px}
+    code{background:#f5f7fa;padding:2px 6px;border-radius:4px}
+  </style>
+</head>
+<body>
+  <h1>E‑commerce product scraper — step‑by‑step guide</h1>
+  <p>This guide shows you exactly how to run the scraper code, with clear setup steps. Choose <strong>server‑side</strong> (recommended) or <strong>client‑side</strong> depending on your needs.</p>
+
+  <section>
+    <h2>Option A — Server-side (Node.js + Puppeteer)</h2>
+    <p>Best for scraping real e‑commerce websites. This uses a headless browser so it works even when sites load products dynamically with JavaScript.</p>
+
+    <div class="note">
+      <strong>Step‑by‑step:</strong>
+      <ol>
+        <li><strong>Install Node.js:</strong> Download from <a href="https://nodejs.org/" target="_blank">nodejs.org</a> and install (choose LTS version).</li>
+        <li><strong>Create a project folder:</strong> For example, <code>mkdir scraper &amp;&amp; cd scraper</code>.</li>
+        <li><strong>Initialize npm:</strong> Run <code>npm init -y</code> inside the folder.</li>
+        <li><strong>Install dependencies:</strong> Run <code>npm install puppeteer</code>.</li>
+        <li><strong>Create the script:</strong> Save the code below into a file called <code>scrape.js</code> in the same folder.</li>
+        <li><strong>Run the scraper:</strong> Run <code>node scrape.js</code> in your terminal.</li>
+        <li><strong>View results:</strong> After running, check <code>products.csv</code> inside your project folder.</li>
+      </ol>
+    </div>
+
+    <pre><code>// scrape.js — Puppeteer example
+const fs = require('fs');
+const puppeteer = require('puppeteer');
+
+(async () => {
+  const browser = await puppeteer.launch({ headless: true });
+  const page = await browser.newPage();
+
+  // Replace with the product listing URL you want to scrape
+  const LISTING_URL = 'https://example.com/search?q=wireless+headphones';
+  await page.goto(LISTING_URL, { waitUntil: 'networkidle2' });
+
+  // Wait for product items to appear — change selector to match site
+  await page.waitForSelector('.product-item', { timeout: 10000 });
+
+  // Extract data from the DOM
+  const products = await page.$$eval('.product-item', items =>
+    items.map(item => {
+      const nameEl = item.querySelector('.product-title');
+      const priceEl = item.querySelector('.price');
+      const ratingEl = item.querySelector('.rating');
+
+      const name = nameEl ? nameEl.innerText.trim() : '';
+      const price = priceEl ? priceEl.innerText.trim() : '';
+      const rating = ratingEl ? ratingEl.getAttribute('data-rating') || ratingEl.innerText.trim() : '';
+
+      return { name, price, rating };
+    })
+  );
+
+  await browser.close();
+
+  // Save results as CSV
+  const header = ['name','price','rating'];
+  const rows = products.map(p =>
+    header.map(h => '"' + String(p[h]).replace(/"/g, '""') + '"').join(',')
+  );
+  const csv = [header.join(','), ...rows].join('\n');
+
+  fs.writeFileSync('products.csv', csv);
+  console.log('Saved', products.length, 'products to products.csv');
+})();
+</code></pre>
+  </section>
+
+  <hr />
+
+  <section>
+    <h2>Option B — Client-side HTML + JavaScript (only if API is open)</h2>
+    <p>This option runs in your browser and only works if the data source is CORS‑enabled (like a public API). It will not work for most e‑commerce websites because of CORS restrictions.</p>
+
+    <div class="note">
+      <strong>Step‑by‑step:</strong>
+      <ol>
+        <li>Create a new file called <code>client-scraper.html</code>.</li>
+        <li>Paste the code below into it and save.</li>
+        <li>Open the file in your browser by double‑clicking it.</li>
+        <li>Enter the API URL in the input box and click the button.</li>
+        <li>The CSV file will download automatically.</li>
+      </ol>
+    </div>
+
+    <pre><code>&lt;!-- client-scraper.html --&gt;
+&lt;!doctype html&gt;
+&lt;html lang="en"&gt;
+&lt;head&gt;&lt;meta charset="utf-8"/&gt;&lt;title&gt;Client scraper&lt;/title&gt;&lt;/head&gt;
+&lt;body&gt;
+&lt;h3&gt;Client-side scraper (CORS-limited)&lt;/h3&gt;
+&lt;input id="url" style="width:80%" placeholder="https://api.example.com/products?q=headphones" /&gt;
+&lt;button id="go"&gt;Fetch &amp; Download CSV&lt;/button&gt;
+&lt;pre id="log" style="height:200px;overflow:auto;border:1px solid #ddd;padding:8px"&gt;&lt;/pre&gt;
+
+&lt;script&gt;
+async function toCSV(items){
+  const header = ['name','price','rating'];
+  const rows = items.map(p => header.map(h => '"'+String(p[h]||'').replace(/"/g,'""')+'"').join(','));
+  return [header.join(','), ...rows].join('\n');
+}
+
+document.getElementById('go').addEventListener('click', async ()=>{
+  const url = document.getElementById('url').value.trim();
+  const log = document.getElementById('log');
+  try{
+    log.innerText = 'Fetching...';
+    const res = await fetch(url);
+    if(!res.ok) throw new Error('Network response not ok: '+res.status);
+    const data = await res.json();
+
+    const list = (data.items || data.products || data).map(it => ({
+      name: it.title || it.name || '',
+      price: it.price || it.price_display || '',
+      rating: it.rating || it.average_rating || ''
+    }));
+
+    const csv = await toCSV(list);
+    const blob = new Blob([csv], { type: 'text/csv' });
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(blob);
+    a.download = 'products.csv';
+    a.click();
+    log.innerText = 'Downloaded products.csv — ' + list.length + ' rows';
+  }catch(err){
+    log.innerText = 'Error: ' + err.message;
+  }
+});
+&lt;/script&gt;
+&lt;/body&gt;
+&lt;/html&gt;
+</code></pre>
+  </section>
+
+  <hr />
+
+  <section>
+    <h2>Legal &amp; ethical notes</h2>
+    <ul>
+      <li>Always check robots.txt and terms of service before scraping.</li>
+      <li>Do not scrape private or logged‑in content unless authorized.</li>
+      <li>Add delays between requests to avoid overloading servers.</li>
+    </ul>
+  </section>
+</body>
+</html>
